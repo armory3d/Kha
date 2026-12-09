@@ -44,6 +44,11 @@ extern class Krom {
 	static function end(): Void;
 	static function renderTargetsInvertedY(): Bool;
 	// NVIDIA DLSS (Vulkan Krom built with the DLSS SDK); quality: 0 DLAA, 1 Quality, 2 Balanced, 3 Performance, 4 Ultra Performance
+	// Ray queries from compute shaders (Vulkan): meshes are xyz float positions + uint32 indices in object
+	// space; instances give a mesh id, a row major 3x4 object to world matrix and a custom index each
+	static function raytraceSupported(): Bool;
+	static function raytraceCreateMesh(positions: js.lib.ArrayBuffer, indices: js.lib.ArrayBuffer): Int;
+	static function raytraceSetInstances(meshes: js.lib.ArrayBuffer, transforms: js.lib.ArrayBuffer, customIndices: js.lib.ArrayBuffer, count: Int): Void;
 	static function dlssAvailable(): Bool;
 	static function dlssRenderSize(quality: Int, outputWidth: Int, outputHeight: Int): Array<Int>;
 	static function dlssEvaluate(quality: Int, color: Dynamic, depth: Dynamic, motion: Dynamic, output: Dynamic, jitterX: Float, jitterY: Float, motionScaleX: Float, motionScaleY: Float, reset: Bool, hdr: Bool): Bool;
