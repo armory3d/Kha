@@ -7,6 +7,7 @@ import js.html.ClipboardEvent;
 import js.html.DeviceMotionEvent;
 import js.html.DeviceOrientationEvent;
 import js.html.DragEvent;
+import js.html.FocusEvent;
 import js.html.KeyboardEvent;
 import js.html.MouseEvent;
 import js.html.PointerEvent;
@@ -20,7 +21,9 @@ import kha.graphics4.TextureFormat;
 import kha.input.Gamepad;
 import kha.input.KeyCode;
 import kha.input.Keyboard;
+import kha.input.KeyboardImpl;
 import kha.input.Mouse;
+import kha.input.MouseImpl;
 import kha.input.Sensor;
 import kha.input.Surface;
 import kha.js.AudioElementAudio;
@@ -59,6 +62,7 @@ class SystemImpl {
 	static var firefox: Bool = false;
 	public static var safari: Bool = false;
 	public static var ie: Bool = false;
+	public static var macos: Bool = false;
 	public static var insideInputEvent: Bool = false;
 	static public var activeMouseEvent: Null<MouseEvent>;
 	static public var activeWheelEvent: Null<WheelEvent>;
@@ -87,16 +91,17 @@ class SystemImpl {
 
 	public static function init(options: SystemOptions, callback: Window->Void): Void {
 		SystemImpl.options = options;
+		macos = isMacOS();
 		#if kha_debug_html5
 		Browser.window.onerror = cast errorHandler;
 
 		var showWindow = Syntax.code("window.electron.showWindow");
 		showWindow(options.title, options.window.x, options.window.y, options.width, options.height);
 
-		initSecondStep(callback);
-
 		chrome = true;
 		mobileAudioPlaying = true;
+
+		initSecondStep(callback);
 		#else
 		mobile = isMobile();
 		ios = isIOS();
@@ -197,6 +202,11 @@ class SystemImpl {
 		return false;
 	}
 
+	static function isMacOS(): Bool {
+		var agent = js.Browser.navigator.userAgent;
+		return agent.contains("Mac") || isIOS();
+	}
+
 	public static function setCanvas(canvas: CanvasElement): Void {
 		khanvas = canvas;
 	}
@@ -215,7 +225,8 @@ class SystemImpl {
 	}
 
 	public static function vibrate(ms: Int): Void {
-		if (Browser.navigator.vibrate == null) return;
+		if (Browser.navigator.vibrate == null)
+			return;
 		Browser.navigator.vibrate(ms);
 	}
 
@@ -247,9 +258,9 @@ class SystemImpl {
 
 	static function init2(defaultWidth: Int, defaultHeight: Int, ?backbufferFormat: TextureFormat) {
 		#if !kha_no_keyboard
-		keyboard = new Keyboard();
+		keyboard = new KeyboardImpl();
 		#end
-		mouse = new kha.input.MouseImpl();
+		mouse = new MouseImpl();
 		surface = new Surface();
 		gamepads = new Array<Gamepad>();
 		gamepadStates = new Array<GamepadStates>();
@@ -314,6 +325,7 @@ class SystemImpl {
 	}
 
 	public static function copyToClipboard(text: String) {
+		final focusEl = Browser.document.activeElement;
 		var textArea = Browser.document.createTextAreaElement();
 		textArea.value = text;
 		textArea.style.top = "0";
@@ -327,6 +339,7 @@ class SystemImpl {
 		}
 		catch (err) {}
 		Browser.document.body.removeChild(textArea);
+		focusEl.focus();
 	}
 
 	public static function getMouse(num: Int): Mouse {
@@ -498,7 +511,6 @@ class SystemImpl {
 		if (keyboard != null) {
 			canvas.onkeydown = keyDown;
 			canvas.onkeyup = keyUp;
-			canvas.onkeypress = keyPress;
 		}
 		canvas.onblur = onBlur;
 		canvas.onfocus = onFocus;
@@ -540,7 +552,7 @@ class SystemImpl {
 
 		var isRefreshRateDetectionActive = false;
 		var lastTimestamp = 0.0;
-		final possibleRefreshRates = [30, 60, 75, 90, 120, 144, 240, 340, 360];
+		final possibleRefreshRates = [30, 60, 75, 90, 120, 144, 165, 180, 200, 240, 340, 360];
 		final refreshRatesCounts = [
 			for (_ in 0...possibleRefreshRates.length)
 				0
@@ -649,7 +661,7 @@ class SystemImpl {
 	}
 
 	public static function isMouseLocked(): Bool {
-		return Syntax.code("document.pointerLockElement === kha_SystemImpl.khanvas");
+		return Browser.document.pointerLockElement == khanvas;
 	}
 
 	public static function notifyOfMouseLockChange(func: Void->Void, error: Void->Void): Void {
@@ -673,7 +685,7 @@ class SystemImpl {
 	static var iosSoundEnabled: Bool = false;
 
 	static function unlockiOSSound(): Void {
-		if (!ios || iosSoundEnabled)
+		if (!ios || iosSoundEnabled || MobileWebAudio._context == null)
 			return;
 
 		var buffer = MobileWebAudio._context.createBuffer(1, 1, 22050);
@@ -884,7 +896,7 @@ class SystemImpl {
 		touchY = Std.int((touch.clientY - rect.top - borderHeight) * SystemImpl.khanvas.height / (rect.height - 2 * borderHeight));
 	}
 
-	static var iosTouchs: Array<Int> = [];
+	static final iosTouchs: Array<Int> = [];
 
 	static function touchDown(event: TouchEvent): Void {
 		insideInputEvent = true;
@@ -973,159 +985,24 @@ class SystemImpl {
 	}
 
 	static function touchCancel(event: TouchEvent): Void {
-		insideInputEvent = true;
-		unlockSound();
-
-		for (touch in event.changedTouches) {
-			var id = touch.identifier;
-			if (ios)
-				id = iosTouchs.indexOf(id);
-
-			setTouchXY(touch);
-			if (!Surface.listenedEventsBefore) {
-				mouse.sendUpEvent(0, 0, touchX, touchY);
-			}
-			surface.sendTouchEndEvent(id, touchX, touchY);
-		}
-		iosTouchs = [];
-		insideInputEvent = false;
+		touchUp(event);
+		iosTouchs.resize(0);
 	}
 
-	static function onBlur() {
+	static function onBlur(event: FocusEvent) {
+		final input = KeyboardImpl.input;
+		if (input != null && event.relatedTarget == input)
+			return;
 		// System.pause();
 		System.background();
 	}
 
-	static function onFocus() {
+	static function onFocus(event: FocusEvent) {
+		final input = KeyboardImpl.input;
+		if (input != null && event.relatedTarget == input)
+			return;
 		// System.resume();
 		System.foreground();
-	}
-
-	static function keycodeToChar(key: String, keycode: Int, shift: Bool): String {
-		if (key != null) {
-			if (key.length == 1)
-				return key;
-			switch (key) {
-				case "Add":
-					return "+";
-				case "Subtract":
-					return "-";
-				case "Multiply":
-					return "*";
-				case "Divide":
-					return "/";
-			}
-		}
-		switch (keycode) {
-			case 187:
-				if (shift)
-					return "*";
-				else
-					return "+";
-			case 188:
-				if (shift)
-					return ";";
-				else
-					return ",";
-			case 189:
-				if (shift)
-					return "_";
-				else
-					return "-";
-			case 190:
-				if (shift)
-					return ":";
-				else
-					return ".";
-			case 191:
-				if (shift)
-					return "'";
-				else
-					return "#";
-			case 226:
-				if (shift)
-					return ">";
-				else
-					return "<";
-			case 106:
-				return "*";
-			case 107:
-				return "+";
-			case 109:
-				return "-";
-			case 111:
-				return "/";
-			case 49:
-				if (shift)
-					return "!";
-				else
-					return "1";
-			case 50:
-				if (shift)
-					return "\"";
-				else
-					return "2";
-			case 51:
-				if (shift)
-					return "§";
-				else
-					return "3";
-			case 52:
-				if (shift)
-					return "$";
-				else
-					return "4";
-			case 53:
-				if (shift)
-					return "%";
-				else
-					return "5";
-			case 54:
-				if (shift)
-					return "&";
-				else
-					return "6";
-			case 55:
-				if (shift)
-					return "/";
-				else
-					return "7";
-			case 56:
-				if (shift)
-					return "(";
-				else
-					return "8";
-			case 57:
-				if (shift)
-					return ")";
-				else
-					return "9";
-			case 48:
-				if (shift)
-					return "=";
-				else
-					return "0";
-			case 219:
-				if (shift)
-					return "?";
-				else
-					return "ß";
-			case 212:
-				if (shift)
-					return "`";
-				else
-					return "´";
-		}
-		if (keycode >= 96 && keycode <= 105) { // num block
-			return String.fromCharCode("0".code - 96 + keycode);
-		}
-		if (keycode >= "A".code && keycode <= "Z".code) {
-			if (shift)
-				return String.fromCharCode(keycode);
-			else
-				return String.fromCharCode(keycode - "A".code + "a".code);
-		}
-		return String.fromCharCode(keycode);
 	}
 
 	static function keyDown(event: KeyboardEvent): Void {
@@ -1139,10 +1016,17 @@ class SystemImpl {
 		// prevent key repeat
 		if (event.repeat) {
 			event.preventDefault();
+			activeKeyEvent = null;
+			insideInputEvent = false;
 			return;
 		}
-		var keyCode = fixedKeyCode(event);
+		final keyCode = fixedKeyCode(event);
 		keyboard.sendDownEvent(keyCode);
+
+		if (isPrintableText(event)) {
+			keyboard.sendPressEvent(event.key);
+		}
+
 		activeKeyEvent = null;
 		insideInputEvent = false;
 	}
@@ -1158,6 +1042,26 @@ class SystemImpl {
 		}
 	}
 
+	static function isPrintableText(event: KeyboardEvent): Bool {
+		if (event.key == null || event.key.length != 1)
+			return false;
+
+		if (event.metaKey)
+			return false;
+		if (macos) {
+			if (event.ctrlKey)
+				return false;
+		}
+		else {
+			// detect ctrl+alt chars
+			if (event.getModifierState("AltGraph"))
+				return true;
+			if (event.ctrlKey || event.altKey)
+				return false;
+		}
+		return true;
+	}
+
 	static function preventDefaultKeyBehavior(event: KeyboardEvent): Void {
 		switch (Keyboard.keyBehavior) {
 			case Default:
@@ -1165,31 +1069,33 @@ class SystemImpl {
 			case Full:
 				event.preventDefault();
 			case Custom(func):
-				if (func(cast event.keyCode))
+				if (func(fixedKeyCode(event)))
 					event.preventDefault();
 			case None:
 		}
 	}
 
 	static function defaultKeyBlock(e: KeyboardEvent): Void {
+		final keyCode: KeyCode = fixedKeyCode(e);
 		// block if ctrl key pressed
 		if (e.ctrlKey || e.metaKey) {
 			// except for cut-copy-paste
-			if (e.keyCode == 67 || e.keyCode == 88 || e.keyCode == 86) {
+			if (keyCode == C || keyCode == X || keyCode == V) {
 				return;
 			}
 			// and quit on macOS
-			if (e.metaKey && e.keyCode == 81) {
+			if (e.metaKey && keyCode == Q) {
 				return;
 			}
 			e.preventDefault();
 			return;
 		}
+
 		// allow F-keys
-		if (e.keyCode >= 112 && e.keyCode <= 123)
+		if (keyCode.isInRange(F1, F12))
 			return;
 		// allow char keys
-		if (e.key == null || e.key.length == 1)
+		if (e.key != null && e.key.length == 1)
 			return;
 		e.preventDefault();
 	}
@@ -1209,23 +1115,8 @@ class SystemImpl {
 		insideInputEvent = false;
 	}
 
-	static function keyPress(event: KeyboardEvent): Void {
-		insideInputEvent = true;
-		activeKeyEvent = event;
-		unlockSound();
-
-		if (event.which == 0)
-			return; // for Firefox and Safari
-		preventDefaultKeyBehavior(event);
-		event.stopPropagation();
-		keyboard.sendPressEvent(String.fromCharCode(event.which));
-
-		activeKeyEvent = null;
-		insideInputEvent = false;
-	}
-
 	public static function canSwitchFullscreen(): Bool {
-		return Syntax.code("'fullscreenElement ' in document ||
+		return Syntax.code("'fullscreenElement' in document ||
 		'mozFullScreenElement' in document ||
 		'webkitFullscreenElement' in document ||
 		'msFullscreenElement' in document
