@@ -119,8 +119,8 @@ class ImageShaderPainter {
 	static var structure: VertexStructure = null;
 	static inline var bufferSize: Int = 1500;
 	static inline var vertexSize: Int = 6;
-	static var bufferStart: Int;
-	static var bufferIndex: Int;
+	static var bufferStart: Int = 0;
+	static var bufferIndex: Int = 0;
 	static var rectVertexBuffer: VertexBuffer;
 	static var rectVertices: ByteArray;
 	static var indexBuffer: IndexBuffer;
@@ -135,8 +135,6 @@ class ImageShaderPainter {
 
 	public function new(g4: Graphics) {
 		this.g = g4;
-		bufferStart = 0;
-		bufferIndex = 0;
 		initShaders();
 		myPipeline = standardImagePipeline;
 		initBuffers();
@@ -329,13 +327,13 @@ class ColoredShaderPainter {
 	static var structure: VertexStructure = null;
 
 	static inline var bufferSize: Int = 1000;
-	static var bufferIndex: Int;
+	static var bufferIndex: Int = 0;
 	static var rectVertexBuffer: VertexBuffer;
 	static var rectVertices: Float32Array;
 	static var indexBuffer: IndexBuffer;
 
 	static inline var triangleBufferSize: Int = 1000;
-	static var triangleBufferIndex: Int;
+	static var triangleBufferIndex: Int = 0;
 	static var triangleVertexBuffer: VertexBuffer;
 	static var triangleVertices: Float32Array;
 	static var triangleIndexBuffer: IndexBuffer;
@@ -347,8 +345,6 @@ class ColoredShaderPainter {
 
 	public function new(g4: Graphics) {
 		this.g = g4;
-		bufferIndex = 0;
-		triangleBufferIndex = 0;
 		initShaders();
 		myPipeline = standardColorPipeline;
 		initBuffers();
@@ -582,7 +578,7 @@ class TextShaderPainter {
 	static var standardTextPipeline: PipelineCache = null;
 	static var structure: VertexStructure = null;
 	static inline var bufferSize: Int = 1000;
-	static var bufferIndex: Int;
+	static var bufferIndex: Int = 0;
 	static var rectVertexBuffer: VertexBuffer;
 	static var rectVertices: Float32Array;
 	static var indexBuffer: IndexBuffer;
@@ -601,7 +597,6 @@ class TextShaderPainter {
 
 	public function new(g4: Graphics) {
 		this.g = g4;
-		bufferIndex = 0;
 		initShaders();
 		myPipeline = standardTextPipeline;
 		initBuffers();
@@ -831,6 +826,8 @@ class Graphics2 extends kha.graphics2.Graphics {
 	var coloredPainter: ColoredShaderPainter;
 	var textPainter: TextShaderPainter;
 
+	public var flushCallback: (g: Graphics) -> Void = null;
+
 	public static var videoPipeline: PipelineState;
 
 	var canvas: Canvas;
@@ -896,6 +893,8 @@ class Graphics2 extends kha.graphics2.Graphics {
 	public override function drawImage(img: kha.Image, x: FastFloat, y: FastFloat): Void {
 		coloredPainter.end();
 		textPainter.end();
+		if (flushCallback != null)
+			flushCallback(g);
 		var xw: FastFloat = x + img.width;
 		var yh: FastFloat = y + img.height;
 
@@ -924,6 +923,8 @@ class Graphics2 extends kha.graphics2.Graphics {
 	public override function drawImage(img: kha.Image, x: FastFloat, y: FastFloat): Void {
 		coloredPainter.end();
 		textPainter.end();
+		if (flushCallback != null)
+			flushCallback(g);
 		var xw: FastFloat = x + img.width;
 		var yh: FastFloat = y + img.height;
 		var p1 = transformation.multvec(new FastVector2(x, yh));
@@ -938,6 +939,8 @@ class Graphics2 extends kha.graphics2.Graphics {
 			dw: FastFloat, dh: FastFloat): Void {
 		coloredPainter.end();
 		textPainter.end();
+		if (flushCallback != null)
+			flushCallback(g);
 		var p1 = transformation.multvec(new FastVector2(dx, dy + dh));
 		var p2 = transformation.multvec(new FastVector2(dx, dy));
 		var p3 = transformation.multvec(new FastVector2(dx + dw, dy));
@@ -956,6 +959,8 @@ class Graphics2 extends kha.graphics2.Graphics {
 	public override function drawRect(x: Float, y: Float, width: Float, height: Float, strength: Float = 1.0): Void {
 		imagePainter.end();
 		textPainter.end();
+		if (flushCallback != null)
+			flushCallback(g);
 
 		var p1 = transformation.multvec(new FastVector2(x - strength / 2, y + strength / 2)); // bottom-left
 		var p2 = transformation.multvec(new FastVector2(x - strength / 2, y - strength / 2)); // top-left
@@ -985,6 +990,8 @@ class Graphics2 extends kha.graphics2.Graphics {
 	public override function fillRect(x: Float, y: Float, width: Float, height: Float): Void {
 		imagePainter.end();
 		textPainter.end();
+		if (flushCallback != null)
+			flushCallback(g);
 
 		var p1 = transformation.multvec(new FastVector2(x, y + height));
 		var p2 = transformation.multvec(new FastVector2(x, y));
@@ -996,6 +1003,8 @@ class Graphics2 extends kha.graphics2.Graphics {
 	public override function drawString(text: String, x: Float, y: Float): Void {
 		imagePainter.end();
 		coloredPainter.end();
+		if (flushCallback != null)
+			flushCallback(g);
 
 		textPainter.drawString(text, opacity, color, x, y, transformation);
 	}
@@ -1003,6 +1012,8 @@ class Graphics2 extends kha.graphics2.Graphics {
 	public override function drawCharacters(text: Array<Int>, start: Int, length: Int, x: Float, y: Float): Void {
 		imagePainter.end();
 		coloredPainter.end();
+		if (flushCallback != null)
+			flushCallback(g);
 
 		textPainter.drawCharacters(text, start, length, opacity, color, x, y, transformation);
 	}
@@ -1023,6 +1034,8 @@ class Graphics2 extends kha.graphics2.Graphics {
 	public override function drawLine(x1: Float, y1: Float, x2: Float, y2: Float, strength: Float = 1.0): Void {
 		imagePainter.end();
 		textPainter.end();
+		if (flushCallback != null)
+			flushCallback(g);
 
 		var vec = new FastVector2();
 		if (y2 == y1)
@@ -1047,6 +1060,8 @@ class Graphics2 extends kha.graphics2.Graphics {
 	public override function fillTriangle(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
 		imagePainter.end();
 		textPainter.end();
+		if (flushCallback != null)
+			flushCallback(g);
 
 		var p1 = transformation.multvec(new FastVector2(x1, y1));
 		var p2 = transformation.multvec(new FastVector2(x2, y2));
@@ -1076,6 +1091,9 @@ class Graphics2 extends kha.graphics2.Graphics {
 	}
 
 	override function set_mipmapScaleQuality(value: ImageScaleQuality): ImageScaleQuality {
+		if (value == myMipmapScaleQuality) {
+			return value;
+		}
 		imagePainter.setBilinearMipmapFilter(value == ImageScaleQuality.High);
 		// textPainter.setBilinearMipmapFilter(value == ImageScaleQuality.High); // TODO (DK) implement for fonts as well?
 		return myMipmapScaleQuality = value;
@@ -1156,6 +1174,8 @@ class Graphics2 extends kha.graphics2.Graphics {
 		imagePainter.end();
 		textPainter.end();
 		coloredPainter.end();
+		if (flushCallback != null)
+			flushCallback(g);
 	}
 
 	public override function end(): Void {
