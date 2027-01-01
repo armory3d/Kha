@@ -151,7 +151,7 @@ vbyte *hl_kinc_sound_init_wav(vbyte *filename, vbyte *outSize, int *outSampleRat
 
 	free(wave.data);
 
-	float *uncompressedData = (float *)malloc(wave.dataSize * 2 * sizeof(float));
+	float *uncompressedData = (float *)hl_gc_alloc_noptr(wave.dataSize * 2 * sizeof(float));
 	*((unsigned int *)outSize) = wave.dataSize * 2; // Return array size to Kha
 	for (uint32_t i = 0; i < wave.dataSize; i += 1) {
 		uncompressedData[i * 2 + 0] = (float)(left[i] / 32767.0);
@@ -162,6 +162,33 @@ vbyte *hl_kinc_sound_init_wav(vbyte *filename, vbyte *outSize, int *outSampleRat
 
 	free(left);
 	free(right);
+
+	return (vbyte *)uncompressedData;
+}
+
+vbyte *hl_kinc_sound_decode_vorbis(vbyte *compressedData, int length, int *outSamples, int *outChannels, int *outSampleRate) {
+	int16_t *data = NULL;
+	int samples = stb_vorbis_decode_memory(compressedData, length, outChannels, outSampleRate, &data);
+	kinc_affirm_message(samples >= 0, "Corrupt ogg data");
+	*outSamples = samples;
+
+	float *uncompressedData;
+	if (*outChannels == 1) {
+		uncompressedData = (float *)hl_gc_alloc_noptr(samples * 2 * sizeof(float));
+		for (int i = 0; i < samples; ++i) {
+			uncompressedData[i * 2 + 0] = data[i] / 32767.0f;
+			uncompressedData[i * 2 + 1] = data[i] / 32767.0f;
+		}
+	}
+	else {
+		samples *= *outChannels;
+		uncompressedData = (float *)hl_gc_alloc_noptr(samples * sizeof(float));
+		for (int i = 0; i < samples; ++i) {
+			uncompressedData[i] = data[i] / 32767.0f;
+		}
+	}
+
+	free(data);
 
 	return (vbyte *)uncompressedData;
 }
